@@ -3,15 +3,21 @@ from hashlib import blake2s
 import json
 from ..codec import encode, payload_hash
 from ..errors import ServiceError
-from . import editions, events, live_sources
+from . import editions, events, live_sources, routing
 
 
 def configure(db):
     db.execute('''CREATE TABLE IF NOT EXISTS dispatch_receipt(
         seq INTEGER PRIMARY KEY, receipt TEXT NOT NULL UNIQUE, scope TEXT NOT NULL,
         segment TEXT NOT NULL, epoch INTEGER NOT NULL REFERENCES transition(epoch),
-        at INTEGER NOT NULL, item TEXT, request_hash TEXT NOT NULL, result TEXT NOT NULL
+        at INTEGER NOT NULL, item TEXT, request_hash TEXT NOT NULL, result TEXT NOT NULL,
+        batch TEXT
     )''')
+    # Schemas created before batch grouping existed gain the column in place.
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(dispatch_receipt)')}
+    if 'batch' not in columns:
+        db.execute('ALTER TABLE dispatch_receipt ADD COLUMN batch TEXT')
+    db.execute('CREATE INDEX IF NOT EXISTS receipts_by_batch ON dispatch_receipt(batch)')
     db.execute('''CREATE TABLE IF NOT EXISTS traffic_lease(
         subject TEXT NOT NULL, family TEXT NOT NULL, scope TEXT NOT NULL,
         started INTEGER NOT NULL, expiry INTEGER NOT NULL,
@@ -39,8 +45,10 @@ def evaluate(db, request, active, policy):
 
 
 def parse(data, policy):
+    batch = data.get('batch')
     return {'receipt': editions.identifier(data['receipt'], 'receipt'),
             'scope': editions.identifier(data['scope'], 'scope'), 'at': editions.integer(data['at'], 'at'),
+            'batch': editions.identifier(batch, 'batch') if batch is not None else None,
             'input': policy.context(data)}
 
 
@@ -70,14 +78,34 @@ def run(db, data, policy):
         raise ServiceError(409, 'receipt_collision', 'Receipt identifier was already used')
     output = evaluate(db, request, active, policy)
     output['receipt'] = receipt
+    output['batch'] = request['batch']
     if previous:
-        if output != json.loads(previous['result']):
+        # A retry is anchored to the original receipt's route choice: route
+        # advances caused by later openings must not change what this batch
+        # receipt first selected. Volatile policy inputs (live sources and
+        # evidence visible at the request time) are still rechecked below.
+        stored = json.loads(previous['result'])
+        chosen = stored['selected']
+        route_info = stored.get('route') or stored.get('stable_route')
+        output['results'] = routing.order_by_route(output['results'], chosen)
+        output['selected'] = chosen
+        output['route'] = route_info
+        output['stable_route'] = route_info
+        if output != stored:
             raise ServiceError(409, 'receipt_invalidated', 'Live decision changed since this receipt was issued')
         return {**output, 'reused': True}
+    # First issue of this receipt: resolve (and persist) the stable route.
+    chosen, route_info = routing.resolve(db, request, active, output['results'],
+                                         receipt=receipt)
+    output['results'] = routing.order_by_route(output['results'], chosen)
+    output['selected'] = chosen
+    output['route'] = route_info
+    output['stable_route'] = route_info
     lease(db, request, output, active, policy)
-    db.execute('''INSERT INTO dispatch_receipt(receipt,scope,segment,epoch,at,item,request_hash,result)
-        VALUES(?,?,?,?,?,?,?,?)''', (receipt, request['scope'], policy.segment(request['input']), active['epoch'],
-                                    request['at'], output['selected'], signature, encode(output)))
+    db.execute('''INSERT INTO dispatch_receipt(receipt,scope,segment,epoch,at,item,request_hash,result,batch)
+        VALUES(?,?,?,?,?,?,?,?,?)''', (receipt, request['scope'], policy.segment(request['input']),
+                                    active['epoch'], request['at'], output['selected'], signature,
+                                    encode(output), request['batch']))
     return {**output, 'reused': False}
 
 

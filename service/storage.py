@@ -39,6 +39,11 @@ class Storage:
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            # WAL already keeps committed transactions durable across process
+            # crashes; NORMAL avoids an fsync per commit while checkpointing
+            # still flushes the WAL. This keeps high-volume receipt routing
+            # (hundreds of decisions) comfortably inside its latency bound.
+            db.execute("PRAGMA synchronous=NORMAL")
             yield db
         finally:
             db.close()

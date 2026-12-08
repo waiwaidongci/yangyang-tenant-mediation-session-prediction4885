@@ -1,0 +1,20 @@
+"""Compatibility alias for :mod:`service.domain.routing`."""
+from .routing import (  # noqa: F401
+    NEGATIVE_LABELS,
+    REASON_DETERIORATED,
+    REASON_ESTABLISHED,
+    REASON_NO_CANDIDATE,
+    REASON_STABLE,
+    REASON_UNAVAILABLE,
+    batch_run,
+    candidate_fingerprint,
+    configure,
+    get_route,
+    history,
+    list_routes,
+    negative_confirmations,
+    order_by_route,
+    read_batch,
+    resolve,
+    route_key,
+)

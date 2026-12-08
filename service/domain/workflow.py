@@ -1,5 +1,5 @@
 """Wire the operator's actions to publication, input, and exposure transactions."""
-from . import dispatch, editions, events, live_sources, strategy
+from . import dispatch, editions, events, live_sources, routing, strategy
 
 
 def configure(db):
@@ -7,6 +7,7 @@ def configure(db):
     live_sources.configure(db)
     dispatch.configure(db)
     events.configure(db)
+    routing.configure(db)
 
 
 def publish(db, data):
@@ -45,6 +46,27 @@ ACTIONS = {
     'read-feedback-summary': lambda db, data: events.summary(db, data, strategy),
     'unresolved-feedback': lambda db, data: events.unresolved(db, data, strategy),
     'sample-outcomes': lambda db, data: events.sample(db, data, strategy),
+    # Stable per edition+language routing: one current route per cell plus its
+    # revision trail and original-batch receipt read-back.
+    'read-stable-routes': routing.list_routes,
+    'read-stable-route': routing.get_route,
+    'stable-routes': routing.list_routes,
+    'stable-routing': routing.list_routes,
+    'read-stable-routing': routing.list_routes,
+    'route-table': routing.list_routes,
+    'read-route-table': routing.list_routes,
+    'stable-route': routing.get_route,
+    'read-route-assignment': routing.get_route,
+    'read-route-history': routing.history,
+    'route-history': routing.history,
+    'read-routing-batch': routing.read_batch,
+    'read-receipt-batch': routing.read_batch,
+    'read-decision-batch': routing.read_batch,
+    'routing-batch': routing.read_batch,
+    'stable-route-status': routing.get_route,
+    'read-route-status': routing.get_route,
+    'rank-language-support-batch': lambda db, data: routing.batch_run(db, data, strategy),
+    'batch-rank-language-support': lambda db, data: routing.batch_run(db, data, strategy),
 }
 if strategy.SHADOW:
     ACTIONS['mirror-search-query'] = lambda db, data: dispatch.mirror(db, data, strategy)

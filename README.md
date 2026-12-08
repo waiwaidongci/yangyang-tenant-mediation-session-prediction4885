@@ -43,6 +43,7 @@ service/             业务服务包
   snapshot_report.py  备份完整性、摘要与表行数
   domain/           持久化业务状态、约束和计算
     dispatch.py        Issue reproducible online decisions, manage leases, and gate shadow promotion.
+    routing.py         Stable per-edition+language route pinning, deterioration fail-over and batch read-back.
     editions.py        Prepare an immutable candidate edition and compare-and-swap its active head.
     events.py          Attribute feedback and report bounded samples by publication epoch.
     live_sources.py    Keep an ordered live feed with quarantined payloads and source binding epochs.
